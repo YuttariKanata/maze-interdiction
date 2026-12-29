@@ -21,6 +21,41 @@ Install the optional CP-SAT backend with:
 
 Available methods are potential (HiGHS MILP), path-cut (HiGHS MILP), cp-sat (OR-Tools CP-SAT), and anneal (path-aware simulated annealing). Results are independently checked by BFS before being saved.
 
+## Plain-text maze input
+
+You can enter a maze directly in a `.txt` file. Use one row per line and only these characters:
+
+- `.`: open cell
+- `#`: fixed block
+- `S`: start (exactly one)
+- `G`: goal (exactly one)
+
+All rows must have the same width. Add the block budget as a final line such as `left:14`. If it is omitted, `inspect` still works; supply the budget to `solve` with `--blocks-to-add 14`.
+
+Example:
+
+    .....S..#
+    #.#.....#
+    ....#....
+    .........
+    .....#...
+    ........#
+    ..#......
+    .#.......
+    .....#...
+    ..#......
+    ......#..
+    G........
+    left:14
+
+Then run:
+
+    uv run maze-interdiction inspect instances/problem.txt
+    uv run maze-interdiction solve instances/problem.txt --method anneal --time-limit 60
+    uv run maze-interdiction solve instances/problem.txt --method cp-sat --time-limit 60
+
+The file's `left:N` value is used automatically. The CLI option `--blocks-to-add N` overrides it.
+
 ## Mathematical model
 
 Let G=(V,E) be the grid graph after fixed blocks are removed, C the cells eligible for new blocks, s the start, t the goal, and K the number of blocks to add. The task is
@@ -28,13 +63,14 @@ Let G=(V,E) be the grid graph after fixed blocks are removed, C the cells eligib
     maximize d_(G-B)(s,t)
     subject to B subset C, |B| = K, and t remains reachable from s.
 
-Distances count moves (edges). Coordinates in JSON are zero-based [row, col] pairs.
+Distances count moves (edges), not visited cells. Coordinates in JSON are zero-based [row, col] pairs.
 
 See docs/approaches.md for the solver comparison, formulations, assumptions, and limitations. See benchmarks/README.md for the reproducible comparison protocol.
 
 ## Current implementation
 
 - Exact BFS shortest-path evaluator and independent solution verifier.
+- JSON and plain-text board input.
 - Potential-dual plus reachability-flow MILP.
 - Iterative path-cut MILP.
 - Optional CP-SAT formulation with conditional edge constraints.
