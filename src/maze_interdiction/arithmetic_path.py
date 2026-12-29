@@ -83,6 +83,7 @@ class ArithmeticResult:
     optimal: bool
     best_bound: float
     solve_time: float
+    explored_nodes: int = 0
 
 
 def _parse_operation(token: str, line_number: int) -> Operation:
@@ -177,7 +178,7 @@ def _value_bound(board: ArithmeticBoard) -> int:
     return bound
 
 
-def solve_arithmetic_path(
+def solve_arithmetic_path_cp_sat(
     board: ArithmeticBoard,
     *,
     time_limit: float = 60.0,
@@ -294,4 +295,184 @@ def solve_arithmetic_path(
         optimal=status_code == cp_model.OPTIMAL,
         best_bound=solver.BestObjectiveBound(),
         solve_time=elapsed,
+    )
+
+
+def solve_arithmetic_path(
+    board: ArithmeticBoard,
+    *,
+    time_limit: float = 60.0,
+    workers: int = 8,
+    random_seed: int = 1,
+    log_search: bool = False,
+) -> ArithmeticResult:
+    """Solve exactly using branch-and-bound with an admissible arithmetic bound."""
+    del workers, random_seed, log_search  # API-compatible with the CP-SAT backend.
+    if time_limit <= 0:
+        raise ValueError("time_limit must be positive")
+
+    multipliers = [
+        op.value
+        for row in board.cells
+        for op in row
+        if op.kind == "multiply"
+    ]
+    if any(factor < 1 for factor in multipliers):
+        raise ValueError(
+            "branch-bound requires multiplication factors >= 1; "
+            "use --method cp-sat for other factors"
+        )
+
+    n = board.size
+    operations = tuple(op for row in board.cells for op in row)
+    adjacency: list[tuple[int, ...]] = []
+    for index in range(n):
+        r, c = divmod(index, board.cols)
+        neighbors = []
+        if r > 0:
+            neighbors.append(index - board.cols)
+        if r + 1 < board.rows:
+            neighbors.append(index + board.cols)
+        if c > 0:
+            neighbors.append(index - 1)
+        if c + 1 < board.cols:
+            neighbors.append(index + 1)
+        adjacency.append(tuple(neighbors))
+
+    best_value: int | None = None
+    best_path: tuple[int, ...] = ()
+    current_path: list[int] = []
+    # Same visited set and endpoint means identical possible suffixes.
+    # A larger accumulator dominates because all remaining multipliers
+    # have positive factors.
+    memo: dict[tuple[int, int], int] = {}
+    explored = 0
+    timed_out = False
+    started = time.perf_counter()
+    deadline = started + time_limit
+
+    def apply(index: int, value: int) -> int:
+        operation = operations[index]
+        return (
+            value * operation.value
+            if operation.kind == "multiply"
+            else value + operation.value
+        )
+
+    def upper_bound(last: int, visited: int, value: int) -> int:
+        # Find the connected component reachable without crossing visited cells.
+        seen = visited
+        queue: list[int] = []
+        for nxt in adjacency[last]:
+            bit = 1 << nxt
+            if not (seen & bit):
+                seen |= bit
+                queue.append(nxt)
+
+        positive_sum = 0
+        multiplier_product = 1
+        cursor = 0
+        while cursor < len(queue):
+            index = queue[cursor]
+            cursor += 1
+            operation = operations[index]
+            if operation.kind == "multiply":
+                multiplier_product *= operation.value
+            elif operation.value > 0:
+                positive_sum += operation.value
+
+            for nxt in adjacency[index]:
+                bit = 1 << nxt
+                if not (seen & bit):
+                    seen |= bit
+                    queue.append(nxt)
+
+        relaxed = value + positive_sum
+        return max(relaxed, relaxed * multiplier_product)
+
+    def branch_score(index: int) -> int:
+        operation = operations[index]
+        if operation.kind == "multiply":
+            return 0
+        if operation.value > 0:
+            return 1000 + operation.value
+        return -1000 + operation.value
+
+    def visit(last: int, visited: int, value: int) -> None:
+        nonlocal best_value, best_path, explored, timed_out
+        explored += 1
+        if (explored & 1023) == 0 and time.perf_counter() >= deadline:
+            timed_out = True
+            return
+
+        if best_value is None or value > best_value:
+            best_value = value
+            best_path = tuple(current_path)
+
+        if upper_bound(last, visited, value) <= best_value:
+            return
+
+        key = (visited, last)
+        previous = memo.get(key)
+        if previous is not None and previous >= value:
+            return
+        memo[key] = value
+
+        candidates = [
+            nxt for nxt in adjacency[last]
+            if not (visited & (1 << nxt))
+        ]
+        candidates.sort(key=branch_score, reverse=True)
+
+        for nxt in candidates:
+            current_path.append(nxt)
+            visit(nxt, visited | (1 << nxt), apply(nxt, value))
+            current_path.pop()
+            if timed_out:
+                return
+
+    starts = sorted(range(n), key=branch_score, reverse=True)
+    for start_cell in starts:
+        current_path.append(start_cell)
+        visit(start_cell, 1 << start_cell, apply(start_cell, 0))
+        current_path.pop()
+        if timed_out:
+            break
+
+    if best_value is None:
+        raise RuntimeError("branch-and-bound failed to produce a nonempty path")
+
+    if timed_out:
+        # Global relaxation: all positive additions, then all multipliers.
+        all_positive = sum(
+            op.value
+            for op in operations
+            if op.kind == "add" and op.value > 0
+        )
+        all_multipliers = math.prod(multipliers)
+        global_bound = max(all_positive, all_positive * all_multipliers)
+        best_bound = max(float(best_value), float(global_bound))
+        status = "FEASIBLE"
+        optimal = False
+    else:
+        best_bound = float(best_value)
+        status = "OPTIMAL"
+        optimal = True
+
+    path = tuple(board.coordinate(index) for index in best_path)
+    verified = evaluate_path(board, path)
+    if verified != best_value:
+        raise RuntimeError(
+            f"internal verification failed: route evaluates to {verified}, "
+            f"solver reported {best_value}"
+        )
+
+    return ArithmeticResult(
+        value=best_value,
+        path=path,
+        status=status,
+        optimal=optimal,
+        best_bound=best_bound,
+        solve_time=time.perf_counter() - started,
+        explored_nodes=explored,
     )
