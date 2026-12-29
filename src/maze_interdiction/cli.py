@@ -5,6 +5,11 @@ import json
 import sys
 from pathlib import Path
 
+from .arithmetic_path import (
+    load_arithmetic_board,
+    render_arithmetic_board,
+    solve_arithmetic_path,
+)
 from .core import render_board, shortest_path
 from .cp_sat import solve_cp_sat
 from .heuristic import solve_anneal
@@ -16,12 +21,12 @@ from .pathcut import solve_pathcut
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="maze-interdiction",
-        description="Maximize the shortest S-G path by adding a fixed number of blocks.",
+        description="Grid path optimization tools.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    solve = subparsers.add_parser("solve", help="solve an instance with an exact solver or heuristic")
-    solve.add_argument("instance", type=Path, help="JSON instance or plain-text maze")
+    solve = subparsers.add_parser("solve", help="solve a shortest-path interdiction instance")
+    solve.add_argument("instance", type=Path)
     solve.add_argument("--method", choices=("potential", "path-cut", "cp-sat", "anneal"), default="potential")
     solve.add_argument("--time-limit", type=float, default=60.0, help="seconds; default: 60")
     solve.add_argument("--mip-gap", type=float, default=0.0, help="relative MIP gap; default: 0 (prove optimality)")
@@ -37,10 +42,84 @@ def build_parser() -> argparse.ArgumentParser:
         help="override the block count (otherwise read 'left:N' from a text file or JSON)",
     )
 
-    inspect = subparsers.add_parser("inspect", help="validate an instance and show its initial shortest path")
-    inspect.add_argument("instance", type=Path, help="JSON instance or plain-text maze")
+    inspect = subparsers.add_parser("inspect", help="inspect a shortest-path interdiction instance")
+    inspect.add_argument("instance", type=Path)
+
+    arithmetic = subparsers.add_parser(
+        "arithmetic",
+        help="maximize sequential arithmetic along a self-avoiding grid path",
+    )
+    arithmetic_sub = arithmetic.add_subparsers(
+        dest="arithmetic_command",
+        required=True,
+    )
+    arithmetic_inspect = arithmetic_sub.add_parser(
+        "inspect",
+        help="display an arithmetic board",
+    )
+    arithmetic_inspect.add_argument("instance", type=Path)
+
+    arithmetic_solve = arithmetic_sub.add_parser(
+        "solve",
+        help="find the maximum-value self-avoiding path",
+    )
+    arithmetic_solve.add_argument("instance", type=Path)
+    arithmetic_solve.add_argument("--time-limit", type=float, default=60.0, help="seconds; default: 60")
+    arithmetic_solve.add_argument("--workers", type=int, default=8, help="CP-SAT worker count")
+    arithmetic_solve.add_argument("--seed", type=int, default=1)
+    arithmetic_solve.add_argument("--solver-log", action="store_true")
+    arithmetic_solve.add_argument("--output", type=Path, default=Path("results/arithmetic-best.json"))
 
     return parser
+
+
+def _run_arithmetic(args: argparse.Namespace) -> int:
+    board = load_arithmetic_board(args.instance)
+
+    if args.arithmetic_command == "inspect":
+        print(f"Board: {board.rows} x {board.cols}")
+        print("Start: any cell; end: any cell; cells cannot be revisited.")
+        print("Initial value: 0")
+        print(render_arithmetic_board(board))
+        return 0
+
+    result = solve_arithmetic_path(
+        board,
+        time_limit=args.time_limit,
+        workers=args.workers,
+        random_seed=args.seed,
+        log_search=args.solver_log,
+    )
+    if result.value is None:
+        print(f"No solution ({result.status})", file=sys.stderr)
+        return 2
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "rows": board.rows,
+        "cols": board.cols,
+        "value": result.value,
+        "path": [list(cell) for cell in result.path],
+        "operations": [board.operation(cell).label for cell in result.path],
+        "status": result.status,
+        "optimal": result.optimal,
+        "best_bound": result.best_bound,
+        "solve_time_seconds": result.solve_time,
+    }
+    args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    print(f"Best value: {result.value}")
+    print(f"Path length: {len(result.path)}")
+    print(f"Status: {result.status} (optimal={result.optimal})")
+    print(f"Best bound: {result.best_bound:.3f}")
+    print(f"Solve time: {result.solve_time:.3f} s")
+    print("Operations:")
+    print(" -> ".join(board.operation(cell).label for cell in result.path))
+    print("Path coordinates (0-based row, col):")
+    print(json.dumps([list(cell) for cell in result.path]))
+    print(render_arithmetic_board(board, result.path))
+    print(f"Saved: {args.output}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -48,6 +127,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "arithmetic":
+            return _run_arithmetic(args)
+
         budget_override = args.blocks_to_add if args.command == "solve" else None
         instance = load_instance(args.instance, blocks_to_add=budget_override)
         initial = shortest_path(instance)
