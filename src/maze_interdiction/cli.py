@@ -21,7 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     solve = subparsers.add_parser("solve", help="solve an instance with an exact solver or heuristic")
-    solve.add_argument("instance", type=Path)
+    solve.add_argument("instance", type=Path, help="JSON instance or plain-text maze")
     solve.add_argument("--method", choices=("potential", "path-cut", "cp-sat", "anneal"), default="potential")
     solve.add_argument("--time-limit", type=float, default=60.0, help="seconds; default: 60")
     solve.add_argument("--mip-gap", type=float, default=0.0, help="relative MIP gap; default: 0 (prove optimality)")
@@ -30,9 +30,15 @@ def build_parser() -> argparse.ArgumentParser:
     solve.add_argument("--iterations", type=int, default=100_000, help="annealing proposal limit")
     solve.add_argument("--seed", type=int, default=1, help="random seed for annealing / CP-SAT")
     solve.add_argument("--workers", type=int, default=8, help="CP-SAT worker count")
+    solve.add_argument(
+        "--blocks-to-add",
+        type=int,
+        default=None,
+        help="override the block count (otherwise read 'left:N' from a text file or JSON)",
+    )
 
     inspect = subparsers.add_parser("inspect", help="validate an instance and show its initial shortest path")
-    inspect.add_argument("instance", type=Path)
+    inspect.add_argument("instance", type=Path, help="JSON instance or plain-text maze")
 
     return parser
 
@@ -42,18 +48,27 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        instance = load_instance(args.instance)
+        budget_override = args.blocks_to_add if args.command == "solve" else None
+        instance = load_instance(args.instance, blocks_to_add=budget_override)
         initial = shortest_path(instance)
 
         if args.command == "inspect":
             print(f"Instance: {instance.name}")
             print(f"Board: {instance.rows} x {instance.cols}")
             print(f"Fixed blocks: {len(instance.fixed_blocks)}")
-            print(f"Additional blocks: {instance.blocks_to_add}")
+            if instance.blocks_to_add is None:
+                print("Additional blocks: not specified")
+            else:
+                print(f"Additional blocks: {instance.blocks_to_add}")
             print(f"Initial shortest distance: {initial.distance}")
             print(render_board(instance, path=initial.path))
             return 0 if initial.reachable else 2
 
+        if instance.blocks_to_add is None:
+            raise ValueError(
+                "number of blocks to add is not specified; append a line like 'left:14' "
+                "to the text file, or pass --blocks-to-add 14"
+            )
         if not initial.reachable:
             parser.error("the initial board has no S-G path")
 
