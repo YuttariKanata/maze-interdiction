@@ -30,7 +30,7 @@ def _load_text_instance(source: Path, blocks_to_add: int | None) -> Instance:
         if not line:
             continue
 
-        budget_match = re.fullmatch(r"left\\s*:\\s*(\\d+)", line, flags=re.IGNORECASE)
+        budget_match = re.fullmatch(r"left\s*:\s*(\d+)", line, flags=re.IGNORECASE)
         if budget_match:
             if file_budget is not None:
                 raise ValueError(f"line {line_number}: duplicate left: entry")
