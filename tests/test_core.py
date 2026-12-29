@@ -4,6 +4,7 @@ import pytest
 
 from maze_interdiction.core import Instance, shortest_path
 from maze_interdiction.heuristic import solve_anneal
+from maze_interdiction.io import load_instance
 from maze_interdiction.milp import solve_milp
 from maze_interdiction.pathcut import solve_pathcut
 
@@ -38,6 +39,42 @@ def test_unreachable_is_explicit() -> None:
 def test_instance_rejects_blocked_endpoint() -> None:
     with pytest.raises(ValueError, match="cannot be fixed blocks"):
         Instance(2, 2, (0, 0), (1, 1), frozenset({(0, 0)}), 0)
+
+
+def test_load_plain_text_maze_without_budget(tmp_path) -> None:
+    path = tmp_path / "board.txt"
+    path.write_text("S..#\n...G\n", encoding="utf-8")
+
+    instance = load_instance(path)
+    assert (instance.rows, instance.cols) == (2, 4)
+    assert instance.start == (0, 0)
+    assert instance.goal == (1, 3)
+    assert instance.fixed_blocks == frozenset({(0, 3)})
+    assert instance.blocks_to_add is None
+    assert shortest_path(instance).distance == 4
+
+
+def test_load_plain_text_maze_with_left_line(tmp_path) -> None:
+    path = tmp_path / "board.txt"
+    path.write_text("S..#\n...G\n\nleft: 2\n", encoding="utf-8")
+
+    instance = load_instance(path)
+    assert instance.blocks_to_add == 2
+
+
+def test_text_maze_budget_can_be_overridden(tmp_path) -> None:
+    path = tmp_path / "board.txt"
+    path.write_text("S..#\n...G\nleft: 2\n", encoding="utf-8")
+
+    instance = load_instance(path, blocks_to_add=1)
+    assert instance.blocks_to_add == 1
+
+
+def test_text_maze_rejects_missing_or_duplicate_endpoints(tmp_path) -> None:
+    path = tmp_path / "board.txt"
+    path.write_text("S...\n....\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="exactly one G"):
+        load_instance(path)
 
 
 def test_milp_matches_bruteforce_on_small_board() -> None:
