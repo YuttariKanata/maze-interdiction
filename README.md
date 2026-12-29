@@ -95,8 +95,12 @@ Inspect the board:
 
     uv run maze-interdiction arithmetic inspect instances/arithmetic-6x6.txt
 
-Find the maximum-value path (requires the optional OR-Tools dependency):
+Find the maximum-value path with the exact branch-and-bound solver:
 
     uv run maze-interdiction arithmetic solve instances/arithmetic-6x6.txt --time-limit 60
+
+The branch-and-bound solver uses a reachable-component upper bound and a dominance rule to prove optimality on supported boards. It requires multiplication factors >= 1. The optional CP-SAT formulation remains available for other factors:
+
+    uv run maze-interdiction arithmetic solve instances/arithmetic-6x6.txt --method cp-sat --time-limit 60
 
 The result includes the ordered operations, the path coordinates, the value, and whether optimality was proved. The route is checked by independently evaluating the operations in order.
