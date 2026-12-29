@@ -84,3 +84,19 @@ QUBO++ is deliberately an experimental comparison target, not the initial produc
 A solver status of optimal means an optimum was proved. A time-limited solver result is only a feasible incumbent unless its bound closes the gap. A heuristic result never proves optimality. Never trust an objective value without re-evaluating its block layout with BFS.
 
 The actual board coordinates have not yet been supplied; replace the synthetic example with the real instance before interpreting any score.
+
+## Arithmetic path game
+
+The same repository also supports a different grid game: start at any cell, follow an orthogonal self-avoiding path, and apply each visited tile's operation to an accumulator initially equal to zero. The path may stop at any cell and does not need to cover the board.
+
+Use whitespace-separated operation tokens. For example, `+4` and `-8` add to the accumulator, while `*2` or `×2` multiply it. The screenshot transcription is in `instances/arithmetic-6x6.txt`.
+
+Inspect the board:
+
+    uv run maze-interdiction arithmetic inspect instances/arithmetic-6x6.txt
+
+Find the maximum-value path (requires the optional OR-Tools dependency):
+
+    uv run maze-interdiction arithmetic solve instances/arithmetic-6x6.txt --time-limit 60
+
+The result includes the ordered operations, the path coordinates, the value, and whether optimality was proved. The route is checked by independently evaluating the operations in order.
