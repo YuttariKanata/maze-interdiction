@@ -1,4 +1,5 @@
 from itertools import combinations
+from pathlib import Path
 
 import pytest
 
@@ -75,6 +76,19 @@ def test_text_maze_rejects_missing_or_duplicate_endpoints(tmp_path) -> None:
     path.write_text("S...\n....\n", encoding="utf-8")
     with pytest.raises(ValueError, match="exactly one G"):
         load_instance(path)
+
+
+
+def test_second_supplied_board_is_loaded_from_text_file() -> None:
+    path = Path(__file__).parents[1] / "instances" / "problem-2.txt"
+    instance = load_instance(path)
+
+    assert (instance.rows, instance.cols) == (12, 9)
+    assert instance.start == (0, 5)
+    assert instance.goal == (11, 0)
+    assert len(instance.fixed_blocks) == 12
+    assert instance.blocks_to_add is None
+    assert shortest_path(instance).distance == 16
 
 
 def test_milp_matches_bruteforce_on_small_board() -> None:
