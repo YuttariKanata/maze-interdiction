@@ -1,0 +1,38 @@
+[project]
+name = "maze-interdiction"
+version = "0.1.0"
+description = "Exact and heuristic optimization for grid shortest-path interdiction"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+dependencies = [
+    "scipy>=1.15",
+]
+
+[project.optional-dependencies]
+cp-sat = [
+    "ortools>=9.14",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.11",
+]
+
+[project.scripts]
+maze-interdiction = "maze_interdiction.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/maze_interdiction"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+
+target-version = "py312"
