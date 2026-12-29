@@ -14,7 +14,7 @@ class Instance:
     start: Coord
     goal: Coord
     fixed_blocks: frozenset[Coord]
-    blocks_to_add: int
+    blocks_to_add: int | None
     name: str = "unnamed"
 
     def __post_init__(self) -> None:
@@ -28,11 +28,12 @@ class Instance:
             raise ValueError("start and goal cannot be fixed blocks")
         if any(not self.in_bounds(cell) for cell in self.fixed_blocks):
             raise ValueError("fixed block outside the board")
-        if self.blocks_to_add < 0:
-            raise ValueError("blocks_to_add cannot be negative")
-        available = self.rows * self.cols - len(self.fixed_blocks) - 2
-        if self.blocks_to_add > available:
-            raise ValueError("more blocks requested than available cells")
+        if self.blocks_to_add is not None:
+            if self.blocks_to_add < 0:
+                raise ValueError("blocks_to_add cannot be negative")
+            available = self.rows * self.cols - len(self.fixed_blocks) - 2
+            if self.blocks_to_add > available:
+                raise ValueError("more blocks requested than available cells")
 
     def in_bounds(self, cell: Coord) -> bool:
         r, c = cell
