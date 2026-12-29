@@ -9,6 +9,7 @@ from .arithmetic_path import (
     load_arithmetic_board,
     render_arithmetic_board,
     solve_arithmetic_path,
+    solve_arithmetic_path_cp_sat,
 )
 from .core import render_board, shortest_path
 from .cp_sat import solve_cp_sat
@@ -64,6 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="find the maximum-value self-avoiding path",
     )
     arithmetic_solve.add_argument("instance", type=Path)
+    arithmetic_solve.add_argument("--method", choices=("branch-bound", "cp-sat"), default="branch-bound")
     arithmetic_solve.add_argument("--time-limit", type=float, default=60.0, help="seconds; default: 60")
     arithmetic_solve.add_argument("--workers", type=int, default=8, help="CP-SAT worker count")
     arithmetic_solve.add_argument("--seed", type=int, default=1)
@@ -83,7 +85,12 @@ def _run_arithmetic(args: argparse.Namespace) -> int:
         print(render_arithmetic_board(board))
         return 0
 
-    result = solve_arithmetic_path(
+    solver_function = (
+        solve_arithmetic_path
+        if args.method == "branch-bound"
+        else solve_arithmetic_path_cp_sat
+    )
+    result = solver_function(
         board,
         time_limit=args.time_limit,
         workers=args.workers,
@@ -105,6 +112,7 @@ def _run_arithmetic(args: argparse.Namespace) -> int:
         "optimal": result.optimal,
         "best_bound": result.best_bound,
         "solve_time_seconds": result.solve_time,
+        "explored_nodes": result.explored_nodes,
     }
     args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
@@ -113,6 +121,8 @@ def _run_arithmetic(args: argparse.Namespace) -> int:
     print(f"Status: {result.status} (optimal={result.optimal})")
     print(f"Best bound: {result.best_bound:.3f}")
     print(f"Solve time: {result.solve_time:.3f} s")
+    if result.explored_nodes:
+        print(f"Explored nodes: {result.explored_nodes}")
     print("Operations:")
     print(" -> ".join(board.operation(cell).label for cell in result.path))
     print("Path coordinates (0-based row, col):")
